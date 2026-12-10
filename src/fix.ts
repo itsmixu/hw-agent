@@ -1,0 +1,136 @@
+// Fix-and-recheck loop for the review stage.
+// For every red BOM line: gather alternates (DigiKey substitutes + keyword search), drop anything in a different
+// package or still scoring red (company_rules included), let Claude pick a form-fit-function replacement,
+// then re-look it up and re-score it. Failures are fed back into the next attempt. Yellow data-quality lines
+// (typo'd MPN, missing/variant manufacturer) are normalized to DigiKey's canonical record.
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import type { BomLineLookup } from "./bom.ts";
+import { normMpn, type PartRecord } from "./digikey.ts";
+import { scoreLine, type CompanyRule, type Level } from "./score.ts";
+import { afterOf, asExact, brief, prepareCandidates, problems, recheckPick } from "./fix-core.ts";
+import type { FixAttempt, FixReport, LineFix } from "./fix-report.ts";
+export { fixedBomCsv, type FixAttempt, type FixReport, type LineFix } from "./fix-report.ts";
+
+// ---------- picker ----------
+
+const Pick = z.object({
+  choice_mpn: z.string().describe('Exact MPN from the candidate list, or "NONE" if no candidate is a safe replacement'),
+  reason: z.string().describe("One or two sentences: why this part is a form-fit-function replacement"),
+  fit_risks: z.array(z.string()).describe("Anything the designer should double-check (e.g. slightly different ESR)"),
+});
+
+let client: Anthropic | undefined;
+const claudeAvailable = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) && process.env.FIX_NO_CLAUDE !== "true";
+
+async function pickWithClaude(l: BomLineLookup, failing: string[], candidates: PartRecord[], rules: CompanyRule[], history: FixAttempt[]) {
+  client ??= new Anthropic();
+  const original = l.lookup.part ? brief(l.lookup.part) : { bomDescription: l.description, footprint: l.footprint };
+  const prompt = [
+    `BOM line ${l.line} (${l.designators.join(", ") || "no designators"}), required quantity ${l.requiredQty}.`,
+    `Original part: ${JSON.stringify(original)}`,
+    `Why it fails review: ${failing.join(" | ")}`,
+    rules.length ? `Company rules (hard constraints): ${rules.filter((r) => r.active !== false).map((r) => `${r.field} ${r.op} ${JSON.stringify(r.value)} (${r.reason})`).join("; ")}` : "",
+    history.length ? `Earlier attempts that failed re-check:\n${history.map((h) => `- ${h.chosen ?? "none"}: ${h.recheck?.failing.join("; ") ?? h.reason}`).join("\n")}` : "",
+    `Candidates (already filtered to the same package and to no red review signal):\n${JSON.stringify(candidates.map(brief), null, 1)}`,
+    `Pick the safest drop-in replacement: same function, same footprint/pinout, electrical ratings equal or better (voltage, current, tolerance, temperature range, dielectric), active lifecycle, enough stock. Prefer the same manufacturer family when equally good, then lower price. If none is safe, answer NONE.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const response = await client.beta.messages.parse({
+    model: "claude-opus-5-5",
+    max_tokens: 16000,
+    thinking: { type: "adaptive" },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: "You are a senior hardware component engineer reviewing a production BOM. You only choose parts from the candidate list you are given.",
+    messages: [{ role: "user", content: prompt }],
+    output_config: { effort: "low", format: betaZodOutputFormat(Pick) },
+  });
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error(`Claude gave no pick (${response.stop_reason})`);
+  return response.parsed_output;
+}
+
+function autoPick(scored: { c: PartRecord; overall: string }[]) {
+  const best = scored[0];
+  return { choice_mpn: best.c.mpn, reason: `best-scoring candidate (${best.overall}, stock ${best.c.stock}, $${best.c.unitPrice})`, fit_risks: ["auto-picked without Claude: verify parameters"] };
+}
+
+// ---------- main loop ----------
+
+export async function fixLine(l: BomLineLookup, rules: CompanyRule[], maxAttempts = 3): Promise<LineFix> {
+  const s = scoreLine(l, rules);
+  const before = { mpn: l.mpn, manufacturer: l.manufacturer, overall: s.overall, problems: problems(s.signals) };
+  const base = { line: l.line, designators: l.designators, requiredQty: l.requiredQty, before, attempts: [] as FixAttempt[] };
+  const p = l.lookup.part;
+  if (s.overall === "skipped") return { ...base, status: "skipped" };
+  if (s.overall !== "red") {
+    // Normalize typo'd MPNs / manufacturer names to DigiKey's canonical record.
+    if (p && (p.mpn !== l.mpn || p.manufacturer !== l.manufacturer)) {
+      const re = scoreLine(asExact(l, p), rules);
+      return { ...base, status: "normalized", after: afterOf(p, re.overall) };
+    }
+    return { ...base, status: "unchanged" };
+  }
+
+  const rejected = new Set<string>([normMpn(l.mpn || "")]);
+  let failing = before.problems;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const { pool: poolSize, pkg, scored } = await prepareCandidates(l, rules, attempt, rejected);
+    const a: FixAttempt = { attempt, candidatesConsidered: poolSize, candidatesAfterFilter: scored.length, picker: "auto", reason: "" };
+    base.attempts.push(a);
+    if (!scored.length) {
+      a.reason = `no candidate in package ${pkg ?? "?"} passes review`;
+      continue;
+    }
+
+    let pick;
+    try {
+      pick = claudeAvailable() ? await pickWithClaude(l, failing, scored.map((x) => x.c), rules, base.attempts.slice(0, -1)) : autoPick(scored);
+      a.picker = claudeAvailable() ? "claude" : "auto";
+    } catch (e) {
+      pick = autoPick(scored);
+      a.reason = `Claude unavailable (${e instanceof Error ? e.message : e}); `;
+    }
+    a.reason += pick.reason;
+    a.fitRisks = pick.fit_risks;
+    if (pick.choice_mpn === "NONE") continue;
+    const chosen = scored.find((x) => normMpn(x.c.mpn) === normMpn(pick.choice_mpn));
+    if (!chosen) {
+      a.reason += ` (rejected: ${pick.choice_mpn} is not in the candidate list)`;
+      continue;
+    }
+    a.chosen = chosen.c.mpn;
+
+    // Re-check: look the chosen part up again by MPN and score it as a real BOM line.
+    const re = await recheckPick(l, chosen.c.mpn, rules, chosen.c);
+    a.recheck = { overall: re.overall, failing: re.failing };
+    if (re.pass && re.part) return { ...base, status: "fixed", after: afterOf(re.part, re.overall) };
+    rejected.add(normMpn(chosen.c.mpn));
+    failing = a.recheck.failing;
+  }
+  return { ...base, status: "needs_review" };
+}
+
+export async function fixBom(lines: BomLineLookup[], buildQty: number, rules: CompanyRule[] = [], concurrency = 4): Promise<FixReport> {
+  const out: LineFix[] = new Array(lines.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, lines.length) }, async () => {
+      while (next < lines.length) {
+        const i = next++;
+        out[i] = await fixLine(lines[i], rules);
+      }
+    }),
+  );
+  const summary = { fixed: 0, normalized: 0, unchanged: 0, needs_review: 0, skipped: 0, redBefore: 0, redAfter: 0 };
+  for (const f of out) {
+    summary[f.status]++;
+    if (f.before.overall === "red") summary.redBefore++;
+    if ((f.after?.overall ?? f.before.overall) === "red") summary.redAfter++;
+  }
+  return { buildQty, rules, claudeUsed: claudeAvailable(), summary, lines: out };
+}
+

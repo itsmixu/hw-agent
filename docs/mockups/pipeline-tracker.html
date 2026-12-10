@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HW Design Pipeline · Monday 9:00 AM · concept</title>
+<style>
+  :root{
+    --ink:#1f1f1f; --muted:#5f6368; --line:#e3e5e8;
+    --green:#0a8f3c; --green-bg:#e6f4ea;
+    --amber:#e8a100; --amber-bg:#fff6dc;
+    --red:#c5221f; --red-bg:#fce8e6;
+    --docs-blue:#1a73e8; --brand:#4a154b;
+  }
+  *{box-sizing:border-box;min-width:0}
+  html,body{margin:0;height:100%}
+  body{font-family:Inter,"Google Sans",Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#f6f7f8;
+       -webkit-font-smoothing:antialiased;overflow:hidden}
+  .app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+
+  /* caption bar */
+  .caption{display:flex;align-items:center;gap:16px;padding:0 28px;height:54px;background:#fff;border-bottom:1px solid var(--line);position:relative}
+  .logo{width:32px;height:32px;border-radius:8px;background:var(--brand);display:flex;align-items:center;justify-content:center;flex:none}
+  .logo svg{width:18px;height:18px}
+  .caption p{margin:0;font-size:21px;font-weight:600;letter-spacing:-.01em}
+  .concept{position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+           color:#b3a8b4;border:1px solid #e6dfe7;border-radius:4px;padding:2px 6px}
+
+  .page{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+
+  /* tracker header */
+  .tracker{background:#fff;border-bottom:1px solid var(--line);padding:16px 40px 14px}
+  .trow{display:flex;align-items:flex-start;gap:16px}
+  .greet h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em}
+  .sub{margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15.5px;color:#3c4043}
+  .sub .spec{font-weight:600}
+  .sub .dot{color:#bdc1c6}
+  .sub .when{color:var(--muted)}
+  .chip{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:#3c4043;
+        background:#f1f3f4;border:1px solid #dadce0;border-radius:999px;padding:6px 14px}
+
+  .steps{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(6,1fr);position:relative}
+  .steps li{position:relative;text-align:center;font-size:16px;font-weight:600;color:#80868b;padding-top:42px}
+  .steps li::before{content:"";position:absolute;top:15px;left:-50%;width:100%;height:6px;background:#e3e5e8;z-index:0}
+  .steps li:first-child::before{display:none}
+  .steps li.done::before,.steps li.now::before{background:var(--green)}
+  .node{position:absolute;top:0;left:50%;transform:translateX(-50%);width:36px;height:36px;border-radius:50%;
+        background:#fff;border:4px solid #e3e5e8;z-index:1;display:flex;align-items:center;justify-content:center;
+        font-size:17px;font-weight:800;color:#fff}
+  .steps li.done .node{background:var(--green);border-color:var(--green)}
+  .steps li.done{color:var(--ink)}
+  .steps li.now .node{background:#fff;border-color:var(--docs-blue);box-shadow:0 0 0 6px rgba(26,115,232,.16)}
+  .steps li.now .node::after{content:"3";color:var(--docs-blue);font-size:16px;font-weight:800}
+  .steps li.now{color:var(--docs-blue);font-weight:800}
+
+  .status{margin:16px 0 0;display:flex;align-items:center;gap:12px;background:#e8f0fe;border:1px solid #c6dafc;
+          border-radius:12px;padding:10px 18px;font-size:19px;font-weight:600;color:#174ea6}
+  .status b{font-weight:800}
+
+  /* body */
+  .body{display:grid;grid-template-columns:1fr 470px;gap:24px;padding:16px 40px 10px;min-height:0;flex:1}
+  .feed{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 24px 8px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .feed h2{margin:0 0 12px;font-size:18px;font-weight:800;display:flex;align-items:center;gap:10px}
+  .night{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#3c4043;background:#f1f3f4;border-radius:999px;padding:2px 9px}
+
+  .tl{list-style:none;margin:0;padding:0;position:relative}
+  .tl li{display:grid;grid-template-columns:84px 32px 1fr;gap:12px;position:relative;padding-bottom:12px}
+  .tl li::before{content:"";position:absolute;left:calc(84px + 12px + 15px);top:32px;bottom:0;width:2px;background:#e3e5e8}
+  .tl li:last-child::before{display:none}
+  .tl .t{font-size:13.5px;color:var(--muted);padding-top:6px;text-align:right;white-space:nowrap}
+  .ic{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;background:#f1f3f4;position:relative;z-index:1}
+  .ic.ok{background:var(--green-bg)} .ic.bad{background:var(--red-bg)} .ic.warn{background:var(--amber-bg)} .ic.you{background:#e8f0fe}
+  .who{font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:2px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .tag{font-size:10.5px;font-weight:700;letter-spacing:.03em;border-radius:4px;padding:1px 6px;background:#f1f3f4;color:#5f6368;border:1px solid #e0e2e5}
+  .tag.math{background:#eef2ff;color:#4338ca;border-color:#dfe3fb}
+  .tx{font-size:16px;line-height:1.4}
+  .tx.bad{color:var(--red);font-weight:600}
+  .tx.good{color:var(--green);font-weight:600}
+  .auto{margin-top:4px;font-size:14.5px;color:#3c4043}
+  .auto b{color:var(--green)}
+
+  .diagram{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .blk{border:1.5px solid #cfc6f5;background:#f5f2ff;color:#4c1d95;border-radius:8px;padding:5px 11px;font-weight:700;font-size:14px;white-space:nowrap}
+  .arr{color:#8b7fd1;font-weight:700;font-size:16px}
+
+  /* right: review stack */
+  .review{display:flex;flex-direction:column;gap:10px;min-height:0}
+  .rhead{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:800}
+  .rhead .cnt{font-size:12px;font-weight:800;background:var(--docs-blue);color:#fff;border-radius:999px;padding:2px 8px}
+  .doc{background:#fff;border:1px solid #dadce0;border-radius:10px;box-shadow:0 1px 3px rgba(60,64,67,.14);padding:12px 16px 12px}
+  .doc.active{border:2px solid var(--docs-blue);box-shadow:0 4px 14px rgba(26,115,232,.18)}
+  .dhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  .dav{width:32px;height:32px;border-radius:50%;background:#7c3aed;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+  .dav.risk{background:#db2777}
+  .dav.sign{background:#374151}
+  .dtitle{font-size:16px;font-weight:800}
+  .dsub{font-size:12px;color:var(--muted)}
+  .num{margin-left:auto;font-size:11px;font-weight:800;color:#80868b;letter-spacing:.04em}
+  .acting{margin-left:auto;font-size:11px;font-weight:800;color:#fff;background:var(--docs-blue);border-radius:999px;padding:3px 9px;white-space:nowrap}
+  .change{font-size:24px;font-weight:800;display:flex;align-items:center;gap:12px;flex-wrap:wrap;letter-spacing:-.01em}
+  .change del{color:var(--red);text-decoration-color:var(--red);text-decoration-thickness:3px}
+  .change .to{color:#9aa0a6;font-weight:600}
+  .change ins{color:var(--green);text-decoration:none}
+  .dwhy{margin:6px 0 0;font-size:14.5px;line-height:1.4;color:#3c4043}
+  .dbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .btn{border-radius:8px;padding:9px;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;border:1.5px solid transparent;background:#fff}
+  .btn.ok{background:var(--docs-blue);color:#fff}
+  .btn.no{color:#3c4043;border-color:#dadce0}
+  .btn.find{background:#fff;color:var(--docs-blue);border-color:var(--docs-blue)}
+  .stock{font-size:17px;font-weight:800;color:#3c4043}
+  .stock b{color:var(--red)}
+
+  .reply{margin-top:10px;display:flex;gap:8px;align-items:flex-start}
+  .mav{width:28px;height:28px;border-radius:50%;background:#0f766e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex:none}
+  .rbox{flex:1;border:1.5px solid #b9c2cc;border-radius:18px;padding:7px 14px;font-size:14.5px;color:#1f1f1f;background:#fff;position:relative}
+  .rbox .caret{display:inline-block;width:1.5px;height:15px;background:var(--docs-blue);vertical-align:-2px;margin-left:1px}
+  .rbox .send{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--docs-blue);font-size:15px}
+  .toast{margin-top:8px;display:flex;align-items:center;gap:8px;background:var(--green-bg);border:1px solid #a9dfb8;color:#0d652d;
+         border-radius:8px;padding:7px 12px;font-size:14px;font-weight:700}
+
+  .doc.locked{background:#fafafa;color:#80868b;box-shadow:none}
+  .doc.locked .dtitle{color:#5f6368}
+  .signrow{display:flex;align-items:center;gap:12px}
+  .btn.grey{background:#e8eaed;color:#9aa0a6;cursor:not-allowed;padding:9px 18px}
+  .locknote{font-size:12.5px;color:#80868b}
+
+  .foot{font-size:11px;color:#a1a1aa;text-align:right;padding:2px 40px 6px}
+  .handle{display:none}
+  .sheetlabel{display:none}
+
+  /* phone */
+  @media (max-width: 600px){
+    .caption{padding:8px 12px;height:auto;gap:10px}
+    .caption p{font-size:14px;line-height:1.3}
+    .logo{width:26px;height:26px}
+    .concept{position:static;transform:none;flex:none;align-self:flex-start;margin-top:2px}
+
+    .tracker{padding:10px 12px 10px;position:relative}
+    .greet h1{font-size:19px;line-height:1.2;padding-right:0}
+    .sub{font-size:12px;margin-top:4px;gap:6px}
+    .trow{flex-wrap:wrap}
+    .chip{position:absolute;right:12px;top:10px;font-size:11px;padding:3px 8px}
+    .steps{margin-top:12px}
+    .steps li{font-family:"Roboto Condensed","Inter",sans-serif;font-size:11px;padding-top:30px}
+    .steps li::before{top:10px;height:4px}
+    .node{width:24px;height:24px;border-width:3px;font-size:12px}
+    .steps li.now .node{box-shadow:0 0 0 4px rgba(26,115,232,.16)}
+    .steps li.now .node::after{font-size:12px}
+    .status{margin-top:10px;font-size:13.5px;padding:7px 10px;gap:8px}
+
+    .body{grid-template-columns:1fr;padding:8px 8px 0;gap:0;position:relative}
+    .feed{padding:8px 10px 4px;border-radius:12px}
+    .feed h2{font-size:14px;margin-bottom:6px}
+    .tl li{grid-template-columns:24px 1fr;gap:8px;padding-bottom:5px}
+    .tl li::before{left:11px;top:24px}
+    .tl .t{display:none}
+    .ic{width:24px;height:24px;font-size:12px}
+    .who{font-size:10.5px;gap:6px}
+    .t-m{display:inline;color:var(--muted);font-weight:500}
+    .tag{font-size:9px;padding:0 4px}
+    .tx{font-size:12.5px}
+    .auto{font-size:11.5px;margin-top:2px}
+    .diagram{gap:2px;margin-top:3px;flex-wrap:nowrap}
+    .blk{padding:2px 4px;font-size:10px;border-width:1px}
+    .arr{font-size:11px}
+
+    .review{position:absolute;left:0;right:0;bottom:0;z-index:20;gap:0}
+    .rhead{display:none}
+    .doc.c1,.doc.c3{display:none}
+    .doc{border-radius:18px 18px 0 0;border-bottom:0;box-shadow:0 -6px 24px rgba(60,64,67,.22);padding:6px 14px 8px}
+    .doc.active{border:1px solid #dadce0;border-top:1px solid #dadce0}
+    .handle{display:block;width:40px;height:4px;border-radius:2px;background:#dadce0;margin:0 auto 6px}
+    .sheetlabel{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;color:#3c4043;margin:0 0 6px}
+    .sheetlabel .dots{display:flex;gap:4px}
+    .sheetlabel .dots i{width:6px;height:6px;border-radius:50%;background:#dadce0;display:block}
+    .sheetlabel .dots i.on{background:var(--docs-blue);width:16px;border-radius:3px}
+    .dav{width:28px;height:28px;font-size:14px}
+    .dtitle{font-size:14.5px}
+    .dsub{font-size:11px}
+    .stock{font-size:15px}
+    .dbtns{margin-top:8px}
+    .btn{padding:8px;font-size:13.5px}
+    .reply{margin-top:8px}
+    .rbox{font-size:13px;padding:6px 28px 6px 12px}
+    .toast{font-size:12px;padding:6px 10px;margin-top:6px}
+    .foot{padding:3px 10px 5px;font-size:9.5px}
+  }
+  @media (min-width: 601px){ .t-m{display:none} .chip.chip-s{display:none !important} }
+
+  .signrow .btn.grey{margin-left:auto;white-space:nowrap;flex:none}
+  @media (min-width: 601px){ .btn.find{white-space:nowrap} }
+  @media (max-width: 600px){
+    .trow .chip{display:none}
+    .sub .chip-s{display:inline-flex;margin-left:auto;font-size:11px;padding:2px 8px}
+    .tl li.maya{display:none}
+    .steps li{font-size:10.5px}
+    .feed h2{margin-bottom:4px}
+    .foot{white-space:nowrap}
+  }
+
+  @media (max-width: 600px){
+    .sub .dot{display:none}
+    .sub .when{flex-basis:100%}
+    .rc{display:none}
+    .sub .chip-s{display:inline-flex !important}
+  }
+
+  @media (max-width: 600px){
+    .chip.chip-s{position:static;margin-left:auto}
+    .sub{align-items:center}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="caption">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+    </div>
+    <p>Start a board design Friday. Monday, just review the 3 decisions that need you.</p>
+    <div class="concept">Concept</div>
+  </div>
+
+  <div class="page">
+    <header class="tracker">
+      <div class="trow">
+        <div class="greet">
+          <h1>Good morning, Maya. Your board finished overnight.</h1>
+          <div class="sub">
+            <span class="spec">Battery-powered 2-channel sEMG sensor board · 100-unit pilot</span>
+            <span class="dot">|</span>
+            <span class="chip chip-s">📌 Company rules (3)</span>
+            <span class="when">Started Fri 5:02 PM · ran unattended</span>
+            
+          </div>
+        </div>
+        <div class="chip">📌 Company rules (3)</div>
+      </div>
+      <ol class="steps">
+        <li class="done"><span class="node">✓</span>Requirements</li>
+        <li class="done"><span class="node">✓</span>Architecture</li>
+        <li class="done"><span class="node">✓</span>Parts</li>
+        <li class="done"><span class="node">✓</span>Checks</li>
+        <li class="done"><span class="node">✓</span>Risk review</li>
+        <li class="now"><span class="node"></span>Your review</li>
+      </ol>
+      <div class="status"><span>📝</span><span><b>3 decisions need you.</b> Everything else is checked.</span></div>
+    </header>
+
+    <div class="body">
+      <section class="feed">
+        <h2>What happened overnight </h2>
+        <ul class="tl">
+          <li class="maya">
+            <div class="t">Fri 5:02 PM</div>
+            <div class="ic you">👩‍💻</div>
+            <div>
+              <div class="who">Maya<span class="t-m">Fri 5:02 PM</span></div>
+              <div class="tx">Typed the spec and went home: “Battery-powered 2-channel sEMG sensor board, 100-unit pilot.”</div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:03 PM</div>
+            <div class="ic">📋</div>
+            <div>
+              <div class="who">Requirements Agent <span class="tag">decided by agent</span><span class="t-m">Fri 5:03 PM</span></div>
+              <div class="tx">Li-ion battery 3.4–4.2 V, needs 3.3 V, 2 channels.</div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:06 PM</div>
+            <div class="ic">📐</div>
+            <div>
+              <div class="who">Architect Agent <span class="tag">decided by agent</span><span class="t-m">Fri 5:06 PM</span></div>
+              <div class="diagram">
+                <span class="blk">Battery</span><span class="arr">→</span><span class="blk">Power</span><span class="arr">→</span><span class="blk">Amplifier</span><span class="arr">→</span><span class="blk">Brain (MCU)</span><span class="arr">→</span><span class="blk">Bluetooth</span>
+              </div>
+              <div class="auto"><b>Auto-approved:</b> matches your company rules.</div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:09 PM</div>
+            <div class="ic">🔩</div>
+            <div>
+              <div class="who">Parts Agent <span class="tag">decided by agent</span><span class="t-m">Fri 5:09 PM</span></div>
+              <div class="tx">Picked MCP1700 for power.</div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:12 PM</div>
+            <div class="ic bad">⚠️</div>
+            <div>
+              <div class="who">Checker <span class="tag math">math check</span><span class="t-m">Fri 5:12 PM</span></div>
+              <div class="tx bad">❌ This chip needs 3.75 V. The battery drops to 3.4 V, so the board would shut off with charge left.</div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:14 PM</div>
+            <div class="ic warn">🔁</div>
+            <div>
+              <div class="who">Checker <span class="tag math">math check</span><span class="t-m">Fri 5:14 PM</span></div>
+              <div class="tx">Tried TPS7A20: still needs about 3.44 V ❌</div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:17 PM</div>
+            <div class="ic ok">✅</div>
+            <div>
+              <div class="who">Parts Agent + Checker <span class="tag math">math check</span><span class="t-m">Fri 5:17 PM</span></div>
+              <div class="tx good">Switched design: TPS63020 works 1.8–5.5 V ✅<span class="rc"> re-checked, passes</span></div>
+            </div>
+          </li>
+          <li>
+            <div class="t">Fri 5:24 PM</div>
+            <div class="ic warn">🛡️</div>
+            <div>
+              <div class="who">Risk review (BOM Risk Checker) <span class="tag">decided by agent</span><span class="t-m">Fri 5:24 PM</span></div>
+              <div class="tx">⚠️ TPS63020 is out of stock, 26-week wait. Flagged for you.</div>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <aside class="review">
+        <div class="rhead">Your review <span class="cnt">3</span></div>
+
+        <div class="doc c1">
+          <div class="dhead">
+            <div class="dav">🤖</div>
+            <div><div class="dtitle">Power chip swap</div><div class="dsub">Suggested by Checker Agent</div></div>
+            <div class="num">1 / 3</div>
+          </div>
+          <div class="change"><del>MCP1700</del><span class="to">→</span><ins>TPS63020</ins></div>
+          <p class="dwhy">Old chip shuts off at 3.75 V; battery goes to 3.4 V</p>
+          <div class="dbtns">
+            <button class="btn ok">✓ Accept</button>
+            <button class="btn no">✗ Reject</button>
+          </div>
+        </div>
+
+        <div class="doc c2 active">
+          <div class="handle"></div>
+          <div class="sheetlabel"><span>Your review (3)</span><span class="dots"><i></i><i class="on"></i><i></i></span></div>
+          <div class="dhead">
+            <div class="dav risk">🛡️</div>
+            <div><div class="dtitle">Can't buy it in time</div><div class="dsub">Flagged by Risk review</div></div>
+            <div class="acting">Maya is replying</div>
+          </div>
+          <div class="stock">TPS63020: <b>0 in stock</b>, <b>26-week lead time</b></div>
+          <div class="dbtns">
+            <button class="btn find">🔍 Find another in-stock part</button>
+            <button class="btn no">Accept the wait</button>
+          </div>
+          <div class="reply">
+            <div class="mav">M</div>
+            <div class="rbox">We never use parts with under 1,000 in stock for a pilot.<span class="caret"></span><span class="send">➤</span></div>
+          </div>
+          <div class="toast">📌 Saved as a company rule. Future boards will follow it.</div>
+        </div>
+
+        <div class="doc c3 locked">
+          <div class="signrow">
+            <div class="dav sign">✍️</div>
+            <div><div class="dtitle">Final sign-off: parts list ready</div><div class="locknote">Unlocks when the 2 decisions above are done</div></div>
+            <button class="btn grey">🔒 Sign off</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="foot">Maya is an example user. Part numbers, voltages and stock are from our real checks.</div>
+  </div>
+</div>
+</body>
+</html>
